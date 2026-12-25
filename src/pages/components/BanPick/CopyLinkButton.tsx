@@ -7,6 +7,8 @@ type CopyLinkButtonProps = {
   teamName: string;
   onCopy: (team: "blue" | "red" | "guest") => void;
   className?: string;
+  /** 문구 옆에 붙는 작은 안내 배지 (예: 업데이트 소식). 복사 완료 상태에선 숨김 */
+  badge?: string;
 };
 
 const CopyLinkButton = ({
@@ -15,6 +17,7 @@ const CopyLinkButton = ({
   teamName,
   onCopy,
   className,
+  badge,
 }: CopyLinkButtonProps) => {
   const isCopied = copied === team;
 
@@ -54,6 +57,11 @@ const CopyLinkButton = ({
         <>
           <LinkIcon className="w-4 h-4" />
           {team === "guest" ? "관전자 링크 복사" : `${teamName} 팀 링크 복사`}
+          {badge && (
+            <span className="ml-1.5 px-1.5 py-0.5 rounded bg-amber-400 text-black text-[10px] md:text-xs font-bold leading-none">
+              {badge}
+            </span>
+          )}
         </>
       )}
     </button>

@@ -1,4 +1,10 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { PHASE } from "@constants/banPick";
 import type { Champion } from "@/utils/fetchChampions";
 import { getChampionName } from "@/utils/getChampionName";
@@ -6,6 +12,7 @@ import { usePreviousPicksByLane } from "@/hooks/banPick/usePreviousPicksByLane";
 import { SeriesScore } from "./SeriesScore";
 import BanPickFlowModal from "./BanPickFlowModal";
 import { useBanPickTimerStore } from "@/store/banPickTimerStore";
+import { preloadLoadingArt, preloadSquare } from "@/utils/preload";
 import { ChevronDoubleRightIcon } from "@heroicons/react/24/outline";
 
 import DiamondBot from "@/assets/Position_Diamond-Bot.png";
@@ -163,6 +170,14 @@ const SpectatorView = ({
   const { containerRef, scale } = useFitScale();
   const [isFlowOpen, setIsFlowOpen] = useState(false);
 
+  // 진입 시 모든 챔피언 이미지를 미리 받아 둠. 픽/밴이 들어오는 순간 비어 보이지 않도록.
+  // 용량이 작은 정사각 초상화를 먼저, 카드용 세로 일러스트를 그다음에 요청
+  useEffect(() => {
+    if (!version || champions.length === 0) return;
+    champions.forEach((c) => preloadSquare(version, c.id));
+    champions.forEach((c) => preloadLoadingArt(c.id));
+  }, [champions, version]);
+
   const { picksByTeam, hasData: hasPreviousPicks } = usePreviousPicksByLane({
     matchId,
     currentSet,
@@ -249,7 +264,7 @@ const SpectatorView = ({
           <img
             src={LANE_ICONS[side][i]}
             alt=""
-            className="absolute left-1/2 top-1/2 w-16 -translate-x-1/2 -translate-y-1/2 rounded-md bg-black/60 p-1"
+            className="absolute left-1/2 bottom-6 w-16 -translate-x-1/2 rounded-md bg-black/60 p-1"
           />
         )}
       </div>
@@ -288,8 +303,9 @@ const SpectatorView = ({
   };
 
   // 라인 칸 너비는 쌓인 초상화 수만큼만. 세트가 지날수록 가운데 기준으로 좌우로 넓어짐
+  // 라인 순서는 위 카드와 같게(블루는 좌우 반전)
   const renderPreviousPicks = (side: Side) => (
-    <div className="flex gap-5">
+    <div className={`flex gap-5 ${side === "blue" ? "flex-row-reverse" : ""}`}>
       {LANE_ICONS[side].map((icon, laneIndex) => (
         <div
           key={`${side}-prev-${laneIndex}`}
@@ -359,7 +375,10 @@ const SpectatorView = ({
                   ratio={getTimeRatio(side)}
                   dimmed={!!phase && phase.type !== "swap" && phase.team !== side}
                 />
-                <div className="flex gap-2">
+                {/* 양 팀 모두 가운데(타이머) 쪽부터 탑·정글·미드·원딜·서폿. 블루는 좌우 반전 */}
+                <div
+                  className={`flex gap-2 ${side === "blue" ? "flex-row-reverse" : ""}`}
+                >
                   {toSlots(picks[side]).map((champ, i) =>
                     renderPickCard(side, champ, i),
                   )}
@@ -404,6 +423,7 @@ const SpectatorView = ({
         open={isFlowOpen}
         onClose={() => setIsFlowOpen(false)}
         version={version}
+        hideDescription
       />
     </>
   );

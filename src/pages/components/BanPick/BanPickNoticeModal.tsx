@@ -18,6 +18,9 @@ import {
 } from "@constants/category";
 import { initializeDoc } from "@/apis/firebase/initializeDoc";
 
+// 관전자 화면 업데이트 안내(NEW 배지 + 설명 한 줄). 안내 기간이 끝나면 false로
+const SPECTATOR_UPDATE_NOTICE = true;
+
 interface BanpickNoticeModalProps {
   open: boolean;
   onClose: () => void;
@@ -146,7 +149,13 @@ const BanPickNoticeModal = ({
             teamName="관전자 전용 링크"
             onCopy={handleCopy}
             className="w-full"
+            badge={SPECTATOR_UPDATE_NOTICE ? "NEW" : undefined}
           />
+          {SPECTATOR_UPDATE_NOTICE && (
+            <p className="mt-1.5 text-center text-xs text-amber-300/90">
+              관전 화면이 중계 스타일로 바뀌었어요.
+            </p>
+          )}
         </div>
 
         <DialogDescription className="text-gray-400 mt-2 text-sm">

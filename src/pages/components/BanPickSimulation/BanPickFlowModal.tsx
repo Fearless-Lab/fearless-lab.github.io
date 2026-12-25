@@ -18,6 +18,8 @@ interface BanPickFlowModalProps {
   open: boolean;
   onClose: () => void;
   version: string;
+  /** 제목 아래 안내 문구를 화면에서 숨김 (관전자 화면용). 스크린리더용으로는 남김 */
+  hideDescription?: boolean;
 }
 
 const BanPickFlowModal = ({
@@ -27,6 +29,7 @@ const BanPickFlowModal = ({
   open,
   onClose,
   version,
+  hideDescription = false,
 }: BanPickFlowModalProps) => {
   const isCurrentSetFinished = currentStep === 21;
 
@@ -60,7 +63,11 @@ const BanPickFlowModal = ({
               <ChevronDoubleRightIcon className="w-5 h-5" />
               밴픽 흐름
             </DialogTitle>
-            <DialogDescription className="text-gray-400 mt-2 text-sm">
+            <DialogDescription
+              className={
+                hideDescription ? "sr-only" : "text-gray-400 mt-2 text-sm"
+              }
+            >
               이전 세트의 밴픽 진행 순서를 확인할 수 있어요.
               <br />
               {/* 세트별로 위는 블루팀, 아래는 레드팀이에요.
