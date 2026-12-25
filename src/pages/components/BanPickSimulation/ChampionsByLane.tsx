@@ -1,6 +1,4 @@
-import { useMemo } from "react";
-import { fetchBanPickBySet } from "@/apis/service/fetchBanPickBySet";
-import { useQueries } from "@tanstack/react-query";
+import { usePreviousPicksByLane } from "@/hooks/banPick/usePreviousPicksByLane";
 
 import MasterBot from "@/assets/Position_Master-Bot.png";
 import MasterJungle from "@/assets/Position_Master-Jungle.png";
@@ -25,50 +23,18 @@ const ChampionsByLane = ({
   oppositeTeam,
   version,
 }: ChampionsByLaneProps) => {
-  const isCurrentSetFinished = currentStep === 21;
-
-  const queries = useQueries({
-    queries: Array.from(
-      { length: isCurrentSetFinished ? currentSet : currentSet - 1 },
-      (_, i) => {
-        const setNum = i + 1;
-        return {
-          queryKey: ["banPickSet", matchId, setNum],
-          queryFn: () =>
-            fetchBanPickBySet(matchId, setNum, teamName, oppositeTeam),
-          staleTime: Infinity,
-        };
-      },
-    ),
+  const { picksByTeam, isLoading, isError, hasData } = usePreviousPicksByLane({
+    matchId,
+    currentSet,
+    currentStep,
+    teamName,
+    oppositeTeam,
   });
 
-  const isLoading = queries.some((q) => q.isLoading);
-  const isError = queries.some((q) => q.isError);
-
-  const laneData = useMemo(() => {
-    const result = Array.from({ length: 5 }, () => ({
-      myTeam: [] as string[],
-      enemyTeam: [] as string[],
-    }));
-
-    queries.forEach((q) => {
-      const data = q.data;
-      if (!data) return;
-
-      const myPicks = data.banPickByTeam?.[teamName]?.pick ?? [];
-      const enemyPicks = data.banPickByTeam?.[oppositeTeam]?.pick ?? [];
-
-      myPicks.forEach((champ: string, idx: number) => {
-        if (idx < 5) result[idx].myTeam.push(champ);
-      });
-
-      enemyPicks.forEach((champ: string, idx: number) => {
-        if (idx < 5) result[idx].enemyTeam.push(champ);
-      });
-    });
-
-    return result;
-  }, [queries, teamName, oppositeTeam]);
+  const laneData = Array.from({ length: 5 }, (_, i) => ({
+    myTeam: picksByTeam[teamName][i],
+    enemyTeam: picksByTeam[oppositeTeam][i],
+  }));
 
   const laneIcons = [
     MasterTop,
@@ -77,8 +43,6 @@ const ChampionsByLane = ({
     MasterBot,
     MasterSupport,
   ];
-
-  const hasData = queries.length > 0 && queries.some((q) => q.data);
 
   if (isLoading || isError || !hasData) return null;
 

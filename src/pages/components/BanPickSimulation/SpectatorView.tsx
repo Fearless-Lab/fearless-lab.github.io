@@ -1,0 +1,412 @@
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { PHASE } from "@constants/banPick";
+import type { Champion } from "@/utils/fetchChampions";
+import { getChampionName } from "@/utils/getChampionName";
+import { usePreviousPicksByLane } from "@/hooks/banPick/usePreviousPicksByLane";
+import { SeriesScore } from "./SeriesScore";
+import BanPickFlowModal from "./BanPickFlowModal";
+import { useBanPickTimerStore } from "@/store/banPickTimerStore";
+import { ChevronDoubleRightIcon } from "@heroicons/react/24/outline";
+
+import DiamondBot from "@/assets/Position_Diamond-Bot.png";
+import DiamondJungle from "@/assets/Position_Diamond-Jungle.png";
+import DiamondMid from "@/assets/Position_Diamond-Mid.png";
+import DiamondSupport from "@/assets/Position_Diamond-Support.png";
+import DiamondTop from "@/assets/Position_Diamond-Top.png";
+
+import GrandmasterBot from "@/assets/Position_Grandmaster-Bot.png";
+import GrandmasterJungle from "@/assets/Position_Grandmaster-Jungle.png";
+import GrandmasterMid from "@/assets/Position_Grandmaster-Mid.png";
+import GrandmasterSupport from "@/assets/Position_Grandmaster-Support.png";
+import GrandmasterTop from "@/assets/Position_Grandmaster-Top.png";
+
+type Side = "blue" | "red";
+
+// 방송 송출(OBS 브라우저 소스) 기준 캔버스 크기
+const CANVAS_WIDTH = 1920;
+const CANVAS_HEIGHT = 1080;
+const SLOT_COUNT = 5;
+const SWAP_STEP = PHASE.findIndex((p) => p.type === "swap");
+
+// 라인 순서: 탑 · 정글 · 미드 · 원딜 · 서폿 (팀 링크 화면 PickColumn과 같은 아이콘)
+const LANE_ICONS: Record<Side, string[]> = {
+  blue: [DiamondTop, DiamondJungle, DiamondMid, DiamondBot, DiamondSupport],
+  red: [
+    GrandmasterTop,
+    GrandmasterJungle,
+    GrandmasterMid,
+    GrandmasterBot,
+    GrandmasterSupport,
+  ],
+};
+
+// rippleColor: 현재 선택 중인 칸의 깜빡임(animate-border-ripple) 색. 팀 링크 화면과 같은 값
+const SIDE_STYLE: Record<
+  Side,
+  { bar: string; pickRipple: string; banRipple: string }
+> = {
+  blue: {
+    bar: "bg-sky-400",
+    pickRipple: "rgba(96, 165, 250, 0.7)",
+    banRipple: "rgba(96, 165, 250, 0.9)",
+  },
+  red: {
+    bar: "bg-rose-400",
+    pickRipple: "rgba(244, 63, 94, 0.7)",
+    banRipple: "rgba(244, 63, 94, 0.9)",
+  },
+};
+
+interface SpectatorViewProps {
+  matchId: string;
+  teamName: string;
+  oppositeTeam: string;
+  mode: string;
+  bestOf: number;
+  teams: { blue: string; red: string };
+  picks: Record<Side, (string | undefined)[]>;
+  bans: Record<Side, (string | undefined)[]>;
+  scores: Record<Side, number>;
+  currentSet: number;
+  currentStep: number;
+  startedAt: Date | null;
+  finished: boolean;
+  champions: Champion[];
+  version: string;
+  timer: ReactNode;
+}
+
+/** 1920×1080 캔버스가 컨테이너 안에 잘리지 않고 다 들어가도록 비율 유지하며 축소/확대 */
+const useFitScale = () => {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [scale, setScale] = useState(1);
+
+  useLayoutEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+
+    const update = () =>
+      setScale(
+        Math.min(
+          el.clientWidth / CANVAS_WIDTH,
+          el.clientHeight / CANVAS_HEIGHT,
+        ),
+      );
+
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  return { containerRef, scale };
+};
+
+/**
+ * 팀 카드 위 색 선. 남은 시간 비율(ratio)만큼 가운데(타이머) 쪽으로 줄어든다.
+ * 줄어들 때만 트랜지션을 걸어, 다음 단계로 넘어가며 다시 꽉 찰 때는 바로 채운다.
+ */
+const TimerBar = ({
+  side,
+  ratio,
+  dimmed,
+}: {
+  side: Side;
+  ratio: number;
+  dimmed: boolean;
+}) => {
+  const [prevRatio, setPrevRatio] = useState(ratio);
+  const [isShrinking, setIsShrinking] = useState(false);
+
+  if (ratio !== prevRatio) {
+    setIsShrinking(ratio < prevRatio);
+    setPrevRatio(ratio);
+  }
+
+  return (
+    <div className="h-1 w-full bg-white/10 overflow-hidden">
+      <div
+        className={`h-full w-full ${SIDE_STYLE[side].bar} ${
+          dimmed ? "opacity-40" : ""
+        }`}
+        style={{
+          transform: `scaleX(${ratio})`,
+          transformOrigin: side === "blue" ? "right" : "left",
+          transition: isShrinking ? "transform 1s linear" : "none",
+        }}
+      />
+    </div>
+  );
+};
+
+const toSlots = (list: (string | undefined)[] | undefined) =>
+  Array.from({ length: SLOT_COUNT }, (_, i) => list?.[i] || undefined);
+
+const SpectatorView = ({
+  matchId,
+  teamName,
+  oppositeTeam,
+  mode,
+  bestOf,
+  teams,
+  picks,
+  bans,
+  scores,
+  currentSet,
+  currentStep,
+  startedAt,
+  finished,
+  champions,
+  version,
+  timer,
+}: SpectatorViewProps) => {
+  const { containerRef, scale } = useFitScale();
+  const [isFlowOpen, setIsFlowOpen] = useState(false);
+
+  const { picksByTeam, hasData: hasPreviousPicks } = usePreviousPicksByLane({
+    matchId,
+    currentSet,
+    currentStep,
+    teamName,
+    oppositeTeam,
+  });
+
+  const phase = startedAt && !finished ? PHASE[currentStep] : undefined;
+  const isActiveSlot = (side: Side, type: "ban" | "pick", index: number) =>
+    phase?.type === type && phase.team === side && phase.index === index;
+  // 스왑 단계부터 다음 세트가 시작되기 전까지(currentStep이 0으로 돌아가기 전) 라인 아이콘 표시
+  const showLaneIcons = currentStep >= SWAP_STEP;
+
+  // 타이머 선: 차례인 팀(스왑 땐 양 팀)만 남은 시간만큼 줄어듦. 단판(시간 무제한)·시작 전·종료 후엔 꽉 참
+  const remainingTime = useBanPickTimerStore((s) => s.remainingTime);
+  const getTimeRatio = (side: Side) => {
+    if (!phase || bestOf === 1) return 1;
+    if (phase.type !== "swap" && phase.team !== side) return 1;
+    return Math.min(Math.max(remainingTime / phase.duration, 0), 1);
+  };
+
+  const showPreviousPicks = mode !== "normal" && hasPreviousPicks;
+
+  const renderTeamHeader = (side: Side) => {
+    const isBlue = side === "blue";
+
+    return (
+      <div
+        // 팀명은 바깥쪽 끝, 스코어는 가운데(타이머) 쪽. 레드는 좌우 반전
+        className={`flex items-center justify-between gap-10 ${
+          isBlue ? "" : "flex-row-reverse"
+        }`}
+      >
+        <span
+          className="text-[56px] font-black tracking-tight truncate max-w-[560px] text-white"
+        >
+          {teams[side]}
+        </span>
+        {/* 팀 링크 화면과 같은 스코어 박스를 가로로. 양 팀 모두 바깥쪽(팀명 쪽)부터 채움 */}
+        <div className="h-[60px] shrink-0">
+          <SeriesScore
+            wins={scores[side]}
+            bestOf={bestOf}
+            orientation="horizontal"
+            fillFromEnd={!isBlue}
+          />
+        </div>
+      </div>
+    );
+  };
+
+  const renderPickCard = (side: Side, champ: string | undefined, i: number) => {
+    const isActive = isActiveSlot(side, "pick", i);
+
+    // 일러스트를 background-image로 넣어야 깜빡임의 안쪽 빛(inset shadow)이 일러스트 위에 보임
+    return (
+      <div
+        key={`${side}-pick-${i}`}
+        role={champ ? "img" : undefined}
+        aria-label={champ ? getChampionName(champions, champ) : undefined}
+        className={`relative w-[168px] h-[560px] overflow-hidden bg-cover bg-center ${
+          isActive ? "animate-border-ripple" : ""
+        }`}
+        style={
+          {
+            backgroundImage: champ
+              ? `url(https://ddragon.leagueoflegends.com/cdn/img/champion/loading/${champ}_0.jpg)`
+              : "linear-gradient(to bottom, #1c2342, #0b0e1c)",
+            "--ripple-color": SIDE_STYLE[side].pickRipple,
+          } as React.CSSProperties
+        }
+      >
+        {!champ && (
+          <img
+            src={LANE_ICONS[side][i]}
+            alt=""
+            className="absolute left-1/2 top-1/2 w-16 -translate-x-1/2 -translate-y-1/2 opacity-60"
+          />
+        )}
+
+        {/* 스왑 이후: 챔피언이 들어간 카드에도 라인 아이콘을 띄워 어느 라인에 배치됐는지 보여줌 */}
+        {champ && showLaneIcons && (
+          <img
+            src={LANE_ICONS[side][i]}
+            alt=""
+            className="absolute left-1/2 top-1/2 w-16 -translate-x-1/2 -translate-y-1/2 rounded-md bg-black/60 p-1"
+          />
+        )}
+      </div>
+    );
+  };
+
+  const renderBanSlot = (side: Side, champ: string | undefined, i: number) => {
+    const isActive = isActiveSlot(side, "ban", i);
+
+    return (
+      <div
+        key={`${side}-ban-${i}`}
+        className={`relative w-[72px] h-[72px] overflow-hidden bg-[#141830] border border-white/15 ${
+          isActive ? "animate-border-ripple" : ""
+        }`}
+        style={
+          { "--ripple-color": SIDE_STYLE[side].banRipple } as React.CSSProperties
+        }
+      >
+        {champ && version && (
+          <img
+            src={`https://ddragon.leagueoflegends.com/cdn/${version}/img/champion/${champ}.png`}
+            alt={getChampionName(champions, champ)}
+            title={getChampionName(champions, champ)}
+            className="w-full h-full object-cover"
+          />
+        )}
+        {/* 팀 링크 화면(BanArea)과 같은 사선 */}
+        <div
+          className={`absolute top-1/2 left-1/2 w-[70%] h-[2px] -translate-x-1/2 -translate-y-1/2 rotate-45 pointer-events-none ${
+            champ ? "bg-white" : "bg-white/30"
+          }`}
+        />
+      </div>
+    );
+  };
+
+  // 라인 칸 너비는 쌓인 초상화 수만큼만. 세트가 지날수록 가운데 기준으로 좌우로 넓어짐
+  const renderPreviousPicks = (side: Side) => (
+    <div className="flex gap-5">
+      {LANE_ICONS[side].map((icon, laneIndex) => (
+        <div
+          key={`${side}-prev-${laneIndex}`}
+          className="min-w-10 flex flex-col items-center gap-2"
+        >
+          <img src={icon} alt="" className="w-6 opacity-70" />
+          <div className="flex gap-1">
+            {(picksByTeam[teams[side]]?.[laneIndex] ?? []).map((champ, idx) =>
+              version ? (
+                <img
+                  key={`${champ}-${idx}`}
+                  src={`https://ddragon.leagueoflegends.com/cdn/${version}/img/champion/${champ}.png`}
+                  alt={getChampionName(champions, champ)}
+                  title={getChampionName(champions, champ)}
+                  className="w-10 h-10 border border-white/20"
+                />
+              ) : null,
+            )}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+
+  return (
+    <>
+      <title>관전 - 모의 밴픽</title>
+      {/* z-50: 네비게이션(z-50)보다 DOM상 뒤라 위를 덮고, body 끝에 붙는 모달(z-50/z-100)보다는 아래 */}
+      <div
+        ref={containerRef}
+        className="fixed inset-0 z-50 app-bg overflow-hidden"
+      >
+        <div
+          className="absolute left-1/2 top-1/2 text-white flex flex-col px-12"
+          style={{
+            width: CANVAS_WIDTH,
+            height: CANVAS_HEIGHT,
+            transform: `translate(-50%, -50%) scale(${scale})`,
+          }}
+        >
+          {/* 상단: 팀명 · 스코어 · 타이머 */}
+          <div className="h-[170px] grid grid-cols-[1fr_380px_1fr] items-center">
+            {renderTeamHeader("blue")}
+
+            <div className="flex flex-col items-center gap-2">
+              <div className="[&>div]:text-[52px]">{timer}</div>
+              <button
+                type="button"
+                aria-label="밴픽 흐름 보기"
+                title="밴픽 흐름 보기"
+                onClick={() => setIsFlowOpen(true)}
+                className="cursor-pointer text-white/60 hover:text-white transition-colors"
+              >
+                <ChevronDoubleRightIcon className="w-8 h-8" />
+              </button>
+            </div>
+
+            {renderTeamHeader("red")}
+          </div>
+
+          {/* 픽 카드 */}
+          <div className="mt-4 flex justify-between">
+            {(["blue", "red"] as Side[]).map((side) => (
+              <div key={side} className="flex flex-col gap-3">
+                <TimerBar
+                  side={side}
+                  ratio={getTimeRatio(side)}
+                  dimmed={!!phase && phase.type !== "swap" && phase.team !== side}
+                />
+                <div className="flex gap-2">
+                  {toSlots(picks[side]).map((champ, i) =>
+                    renderPickCard(side, champ, i),
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* 밴 */}
+          <div className="mt-8 flex justify-between">
+            <div className="flex gap-3">
+              {toSlots(bans.blue).map((champ, i) =>
+                renderBanSlot("blue", champ, i),
+              )}
+            </div>
+            {/* 레드 밴은 오른쪽 끝부터 채워지도록 좌우 반전 */}
+            <div className="flex flex-row-reverse gap-3">
+              {toSlots(bans.red).map((champ, i) =>
+                renderBanSlot("red", champ, i),
+              )}
+            </div>
+          </div>
+
+          {/* 피어리스: 이전 세트에 라인별로 사용한 챔피언 */}
+          {showPreviousPicks && (
+            <div className="mt-auto mb-8 flex justify-center items-center gap-12">
+              {renderPreviousPicks("blue")}
+              <span className="font-[Oswald] text-[34px] font-bold tracking-[0.12em] whitespace-nowrap">
+                SERIES BAN
+              </span>
+              {renderPreviousPicks("red")}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* 캔버스 밖(포털)에 뜨므로 축소 배율의 영향을 받지 않음 */}
+      <BanPickFlowModal
+        matchId={matchId}
+        currentSet={currentSet}
+        currentStep={currentStep}
+        open={isFlowOpen}
+        onClose={() => setIsFlowOpen(false)}
+        version={version}
+      />
+    </>
+  );
+};
+
+export default SpectatorView;

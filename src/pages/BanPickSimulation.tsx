@@ -38,6 +38,7 @@ import { getActionText } from "@/helper/banPickSimulation/getActionText";
 import { getBanPickDerivedState } from "@/helper/banPickSimulation/getBanPickDerivedState";
 import { SeriesScore } from "./components/BanPickSimulation/SeriesScore";
 import ChampionsByLane from "@/pages/components/BanPickSimulation/ChampionsByLane";
+import SpectatorView from "./components/BanPickSimulation/SpectatorView";
 
 const BanPickSimulation = () => {
   const query = getBanPickQueryParams();
@@ -189,8 +190,56 @@ const BanPickSimulation = () => {
     commitSwapOrder(teamName, cleanedOrder);
   };
 
+  const timer = startedAt ? (
+    <BanPickTimer
+      matchId={matchId}
+      startedAt={startedAt}
+      currentStep={currentStep}
+      currentSetSelections={currentSetSelections}
+      previousPicks={previousPicks}
+      champions={champions}
+      teamName={teamName}
+      isMyTurn={isMyTurn}
+      isSwapPhase={isSwapPhase}
+      isGuest={isGuest}
+      isUnlimited={bestOf === 1}
+      previewChamp={previewChamp}
+      lockedStepRef={lockedStepRef}
+    />
+  ) : null;
+
+  const bluePicks = myTeam === "blue" ? localPick : enemyPick;
+  const redPicks = myTeam === "red" ? localPick : enemyPick;
+  const blueBans = myTeam === "blue" ? localBan : enemyBan;
+  const redBans = myTeam === "red" ? localBan : enemyBan;
+
   if (isValid === null) return <Loading />;
   if (!isValid) return <ErrorPage />;
+
+  if (isGuest) {
+    if (!teams) return <Loading />;
+
+    return (
+      <SpectatorView
+        matchId={matchId}
+        teamName={teamName}
+        oppositeTeam={oppositeTeam}
+        mode={mode}
+        bestOf={bestOf}
+        teams={teams}
+        picks={{ blue: bluePicks, red: redPicks }}
+        bans={{ blue: blueBans, red: redBans }}
+        scores={{ blue: blueScore, red: redScore }}
+        currentSet={currentSet}
+        currentStep={currentStep}
+        startedAt={startedAt}
+        finished={finished}
+        champions={champions}
+        version={version}
+        timer={timer}
+      />
+    );
+  }
 
   return (
     <>
@@ -203,23 +252,7 @@ const BanPickSimulation = () => {
               <SeriesScore wins={blueScore} bestOf={bestOf} />
             </div>
             <div className="w-28 bg-black text-white flex flex-col items-center justify-center font-mono font-semibold text-sm md:text-lg relative">
-              {startedAt && (
-                <BanPickTimer
-                  matchId={matchId}
-                  startedAt={startedAt}
-                  currentStep={currentStep}
-                  currentSetSelections={currentSetSelections}
-                  previousPicks={previousPicks}
-                  champions={champions}
-                  teamName={teamName}
-                  isMyTurn={isMyTurn}
-                  isSwapPhase={isSwapPhase}
-                  isGuest={isGuest}
-                  isUnlimited={bestOf === 1}
-                  previewChamp={previewChamp}
-                  lockedStepRef={lockedStepRef}
-                />
-              )}
+              {timer}
               <div className="mt-2 flex items-center gap-2">
                 <DocumentTextIcon
                   className="w-5 h-5 cursor-pointer hover:text-gray-300"
