@@ -85,6 +85,14 @@ const BanPickNoticeModal = ({
 
     navigator.clipboard.writeText(url);
     setCopied(team);
+
+    if (typeof window.gtag !== "undefined") {
+      window.gtag("event", "banpick_link_copy", {
+        link_type: team,
+        mode: parsedMode,
+        best_of: bestOf,
+      });
+    }
   };
 
   return (

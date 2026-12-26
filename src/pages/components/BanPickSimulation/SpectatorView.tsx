@@ -186,6 +186,17 @@ const SpectatorView = ({
   const { containerRef, scale } = useFitScale();
   const [isFlowOpen, setIsFlowOpen] = useState(false);
 
+  // 관전자 링크 진입 1회 기록 (GA)
+  useEffect(() => {
+    if (typeof window.gtag !== "undefined") {
+      window.gtag("event", "spectator_view_open", {
+        mode,
+        best_of: bestOf,
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // 진입 시 모든 챔피언 이미지를 미리 받아 둠. 픽/밴이 들어오는 순간 비어 보이지 않도록.
   // 용량이 작은 정사각 초상화를 먼저, 카드용 세로 일러스트를 그다음에 요청
   useEffect(() => {
