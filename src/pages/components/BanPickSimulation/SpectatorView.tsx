@@ -11,9 +11,16 @@ import { getChampionName } from "@/utils/getChampionName";
 import { usePreviousPicksByLane } from "@/hooks/banPick/usePreviousPicksByLane";
 import { SeriesScore } from "./SeriesScore";
 import BanPickFlowModal from "./BanPickFlowModal";
+import MuteToggleButton from "./MuteToggleButton";
 import { useBanPickTimerStore } from "@/store/banPickTimerStore";
 import { preloadLoadingArt, preloadSquare } from "@/utils/preload";
 import { ChevronDoubleRightIcon } from "@heroicons/react/24/outline";
+
+import MasterBot from "@/assets/Position_Master-Bot.png";
+import MasterJungle from "@/assets/Position_Master-Jungle.png";
+import MasterMid from "@/assets/Position_Master-Mid.png";
+import MasterSupport from "@/assets/Position_Master-Support.png";
+import MasterTop from "@/assets/Position_Master-Top.png";
 
 import DiamondBot from "@/assets/Position_Diamond-Bot.png";
 import DiamondJungle from "@/assets/Position_Diamond-Jungle.png";
@@ -34,6 +41,15 @@ const CANVAS_WIDTH = 1920;
 const CANVAS_HEIGHT = 1080;
 const SLOT_COUNT = 5;
 const SWAP_STEP = PHASE.findIndex((p) => p.type === "swap");
+
+// 팀 구분 없는 라인 아이콘 (하드 피어리스 SERIES BAN. 팀 링크 ChampionsByLane과 같은 아이콘)
+const NEUTRAL_LANE_ICONS = [
+  MasterTop,
+  MasterJungle,
+  MasterMid,
+  MasterBot,
+  MasterSupport,
+];
 
 // 라인 순서: 탑 · 정글 · 미드 · 원딜 · 서폿 (팀 링크 화면 PickColumn과 같은 아이콘)
 const LANE_ICONS: Record<Side, string[]> = {
@@ -202,6 +218,11 @@ const SpectatorView = ({
 
   const showPreviousPicks = mode !== "normal" && hasPreviousPicks;
 
+  // 밴픽 흐름 모달이 보여줄 '끝난 세트'가 하나라도 있을 때만 버튼 표시 (모달과 같은 기준)
+  const finishedSetCount =
+    currentStep === PHASE.length ? currentSet : currentSet - 1;
+  const hasFlowRecord = finishedSetCount > 0;
+
   const renderTeamHeader = (side: Side) => {
     const isBlue = side === "blue";
 
@@ -239,7 +260,9 @@ const SpectatorView = ({
         key={`${side}-pick-${i}`}
         role={champ ? "img" : undefined}
         aria-label={champ ? getChampionName(champions, champ) : undefined}
-        className={`relative w-[168px] h-[560px] overflow-hidden bg-cover bg-center ${
+        // 일러스트가 바뀔 때만 부드럽게 전환. transition-all로 하면 깜빡임이 끝날 때
+        // 테두리가 기본색(흰색)으로 넘어가며 잠깐 흰 테두리가 보이므로 background-image에만 적용
+        className={`relative w-[168px] h-[560px] overflow-hidden bg-cover bg-center transition-[background-image] duration-200 ${
           isActive ? "animate-border-ripple" : ""
         }`}
         style={
@@ -302,28 +325,62 @@ const SpectatorView = ({
     );
   };
 
-  // 라인 칸 너비는 쌓인 초상화 수만큼만. 세트가 지날수록 가운데 기준으로 좌우로 넓어짐
+  const getLanePicks = (side: Side, laneIndex: number) =>
+    picksByTeam[teams[side]]?.[laneIndex] ?? [];
+
+  const renderPortrait = (champ: string, key: string) =>
+    version ? (
+      <img
+        key={key}
+        src={`https://ddragon.leagueoflegends.com/cdn/${version}/img/champion/${champ}.png`}
+        alt={getChampionName(champions, champ)}
+        title={getChampionName(champions, champ)}
+        className="w-12 h-12"
+      />
+    ) : null;
+
+  // 소프트 피어리스: 팀마다 못 쓰는 챔피언이 다르므로 팀별로 나눠 표시.
+  // 라인 칸 너비는 쌓인 초상화 수만큼만(세트가 지날수록 가운데 기준으로 넓어짐).
   // 라인 순서는 위 카드와 같게(블루는 좌우 반전)
-  const renderPreviousPicks = (side: Side) => (
+  const renderPreviousPicksByTeam = (side: Side) => (
     <div className={`flex gap-5 ${side === "blue" ? "flex-row-reverse" : ""}`}>
       {LANE_ICONS[side].map((icon, laneIndex) => (
         <div
           key={`${side}-prev-${laneIndex}`}
-          className="min-w-10 flex flex-col items-center gap-2"
+          className="min-w-12 flex flex-col items-center gap-2"
         >
           <img src={icon} alt="" className="w-6 opacity-70" />
-          <div className="flex gap-1">
-            {(picksByTeam[teams[side]]?.[laneIndex] ?? []).map((champ, idx) =>
-              version ? (
-                <img
-                  key={`${champ}-${idx}`}
-                  src={`https://ddragon.leagueoflegends.com/cdn/${version}/img/champion/${champ}.png`}
-                  alt={getChampionName(champions, champ)}
-                  title={getChampionName(champions, champ)}
-                  className="w-10 h-10 border border-white/20"
-                />
-              ) : null,
+          {/* 간격 없이 붙여서 한 줄에 최대 2개(48px×2), 넘치면 다음 줄로. 5세트면 2개 + 2개 + 1개 */}
+          <div className="flex flex-wrap justify-center max-w-[96px]">
+            {getLanePicks(side, laneIndex).map((champ, idx) =>
+              renderPortrait(champ, `${champ}-${idx}`),
             )}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+
+  // 하드 피어리스: 이전 세트 챔피언은 양 팀 모두 못 쓰므로 라인별로 한데 모아 표시.
+  // 팀 링크(ChampionsByLane)처럼 라인 아이콘 아래 두 줄. 진영이 바뀌어도 줄이 뒤바뀌지 않도록
+  // 진영이 아닌 팀 기준으로 고정: 위 줄은 링크 기준 팀(1세트 블루), 아래 줄은 상대 팀
+  const renderPreviousPicksMerged = () => (
+    <div className="flex justify-center gap-10">
+      {NEUTRAL_LANE_ICONS.map((icon, laneIndex) => (
+        <div
+          key={`merged-prev-${laneIndex}`}
+          className="min-w-12 flex flex-col items-center gap-2"
+        >
+          <img src={icon} alt="" className="w-6 opacity-70" />
+          {/* 두 줄과 초상화 모두 간격 없이 붙임 */}
+          <div className="flex flex-col">
+            {[teamName, oppositeTeam].map((name) => (
+              <div key={name} className="flex min-h-12">
+                {(picksByTeam[name]?.[laneIndex] ?? []).map((champ, idx) =>
+                  renderPortrait(champ, `${name}-${champ}-${idx}`),
+                )}
+              </div>
+            ))}
           </div>
         </div>
       ))}
@@ -352,15 +409,23 @@ const SpectatorView = ({
 
             <div className="flex flex-col items-center gap-2">
               <div className="[&>div]:text-[52px]">{timer}</div>
-              <button
-                type="button"
-                aria-label="밴픽 흐름 보기"
-                title="밴픽 흐름 보기"
-                onClick={() => setIsFlowOpen(true)}
-                className="cursor-pointer text-white/60 hover:text-white transition-colors"
-              >
-                <ChevronDoubleRightIcon className="w-8 h-8" />
-              </button>
+              <div className="flex items-center gap-5">
+                {hasFlowRecord && (
+                  <button
+                    type="button"
+                    aria-label="밴픽 흐름 보기"
+                    title="밴픽 흐름 보기"
+                    onClick={() => setIsFlowOpen(true)}
+                    className="cursor-pointer text-white/60 hover:text-white transition-colors"
+                  >
+                    <ChevronDoubleRightIcon className="w-8 h-8" />
+                  </button>
+                )}
+                {/* 팀 링크와 같은 음소거 버튼. 캔버스 크기에 맞게 아이콘만 키움 */}
+                <div className="flex [&_svg]:w-8 [&_svg]:h-8">
+                  <MuteToggleButton />
+                </div>
+              </div>
             </div>
 
             {renderTeamHeader("red")}
@@ -404,12 +469,19 @@ const SpectatorView = ({
 
           {/* 피어리스: 이전 세트에 라인별로 사용한 챔피언 */}
           {showPreviousPicks && (
-            <div className="mt-auto mb-8 flex justify-center items-center gap-12">
-              {renderPreviousPicks("blue")}
-              <span className="font-[Oswald] text-[34px] font-bold tracking-[0.12em] whitespace-nowrap">
+            // 2행: 위에 SERIES BAN 문구, 아래에 블루·레드 라인별 챔피언
+            <div className="mt-auto mb-6 flex flex-col items-center gap-3">
+              <span className="font-[Oswald] text-[34px] font-bold leading-none tracking-[0.12em] whitespace-nowrap">
                 SERIES BAN
               </span>
-              {renderPreviousPicks("red")}
+              {mode === "hardFearless" ? (
+                renderPreviousPicksMerged()
+              ) : (
+                <div className="flex justify-center gap-16">
+                  {renderPreviousPicksByTeam("blue")}
+                  {renderPreviousPicksByTeam("red")}
+                </div>
+              )}
             </div>
           )}
         </div>

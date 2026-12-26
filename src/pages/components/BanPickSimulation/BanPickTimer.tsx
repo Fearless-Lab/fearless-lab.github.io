@@ -97,7 +97,10 @@ const BanPickTimer = ({
         prevRef.current = rounded;
         setRemainingTime(rounded);
 
-        if (!isMuted && rounded >= 0 && rounded <= 10 && isMyTurn) {
+        // 팀은 내 차례에만, 관전자는 스왑을 뺀 양 팀 모든 차례에 마지막 10초 효과음
+        const shouldTick = isGuest ? !isSwapPhase : isMyTurn;
+
+        if (!isMuted && rounded >= 0 && rounded <= 10 && shouldTick) {
           if (audioRef.current) {
             audioRef.current.currentTime = 0;
             audioRef.current.play().catch(() => {});

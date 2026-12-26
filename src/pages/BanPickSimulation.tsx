@@ -136,6 +136,11 @@ const BanPickSimulation = () => {
     myTeam,
   });
 
+  // 시간 제한이 있는 모드에서는 스왑을 버튼으로 끝낼 수 없고 시간이 끝나야 자동 확정됨
+  // (스왑 안 하고 바로 버튼을 누르는 실수 방지). 단판은 시간이 무제한이라 버튼으로 확정
+  const isSwapTimed = bestOf !== 1;
+  const isSwapButtonLocked = isSwapPhase && isSwapTimed;
+
   // 액션 문구 계산
   const actionText = getActionText({
     phase,
@@ -145,6 +150,7 @@ const BanPickSimulation = () => {
     isSwapPhase,
     isGameEnd,
     isMyTurn,
+    isSwapTimed,
   });
 
   // 점수 계산
@@ -341,7 +347,12 @@ const BanPickSimulation = () => {
                 </div>
 
                 <CommitButton
-                  disabled={isGuest || isCommitButtonDisabled || isModalOpen}
+                  disabled={
+                    isGuest ||
+                    isCommitButtonDisabled ||
+                    isModalOpen ||
+                    isSwapButtonLocked
+                  }
                   currentStep={currentStep}
                   teamName={teamName}
                   localPick={localPick}
@@ -418,7 +429,12 @@ const BanPickSimulation = () => {
               </div>
 
               <CommitButton
-                disabled={isGuest || isCommitButtonDisabled || isModalOpen}
+                disabled={
+                  isGuest ||
+                  isCommitButtonDisabled ||
+                  isModalOpen ||
+                  isSwapButtonLocked
+                }
                 currentStep={currentStep}
                 teamName={teamName}
                 localPick={localPick}

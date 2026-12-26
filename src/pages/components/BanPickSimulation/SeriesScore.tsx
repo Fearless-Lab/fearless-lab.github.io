@@ -23,14 +23,14 @@ export const SeriesScore = ({
   if (orientation === "horizontal") {
     return (
       <div
-        className={`flex items-center h-full gap-[3px] ${
+        className={`flex items-center h-full gap-2 ${
           fillFromEnd ? "flex-row-reverse" : ""
         }`}
       >
         {boxes.map((_, index) => (
           <div
             key={index}
-            className={`h-full aspect-[3/7] border transition-all duration-300 ${
+            className={`h-full aspect-[1/2] border transition-all duration-300 ${
               index < wins ? FILLED_BOX : EMPTY_BOX
             }`}
           />
